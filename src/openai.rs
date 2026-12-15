@@ -45,7 +45,11 @@ pub fn to_payload(req: &Value, models: &[Model]) -> Result<Payload, String> {
                 .find(|m| m.uids.iter().any(|u| u == name))
                 .map(|m| (m, name.to_string()))
         })
-        .ok_or_else(|| format!("unknown model {name:?}; see GET /v1/models"))?;
+        .ok_or_else(|| {
+            format!(
+                "model {name:?} is unknown or not available on your Devin plan; see GET /v1/models"
+            )
+        })?;
 
     let mut system = vec![];
     let mut messages = vec![];
