@@ -1,17 +1,19 @@
 [package]
-name = "devin-helper"
-version = "0.2.9"
+name = "devin-openai-bridge"
+version = "0.3.0"
 edition = "2024"
 publish = false
 license = "MIT"
 
 [dependencies]
 axum = "0.8"
-base64 = "0.22"
+flate2 = "1"
 futures-util = "0.3"
-reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls"] }
+rand = "0.9"
+reqwest = { version = "0.12", default-features = false, features = ["stream", "rustls-tls", "gzip"] }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "io-util"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "sync", "process"] }
+uuid = { version = "1", features = ["v4"] }
 
 [profile.release]
 opt-level = "s"

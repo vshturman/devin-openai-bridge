@@ -42,8 +42,8 @@ jobs:
           expected = 'v' + package['version']
           if os.environ['GITHUB_REF_NAME'] != expected:
               raise SystemExit(f'Tag must be {expected}, matching the root Cargo.toml package version')
-          if not any(t['name'] == 'devin-helper' and 'bin' in t['kind'] for t in package['targets']):
-              raise SystemExit('Root package must provide the devin-helper binary')
+          if not any(t['name'] == 'devin-openai-bridge' and 'bin' in t['kind'] for t in package['targets']):
+              raise SystemExit('Root package must provide the devin-openai-bridge binary')
           PY
 
   build:
@@ -97,7 +97,7 @@ jobs:
       - name: Test release profile on native target
         run: cargo +stable test --release --locked --workspace --target "$TARGET"
       - name: Build compatibility binary
-        run: cargo +stable build --release --locked --bin devin-helper --target "$TARGET"
+        run: cargo +stable build --release --locked --bin devin-openai-bridge --target "$TARGET"
       - name: Package binary and checksum
         run: |
           python - <<'PY'
@@ -109,11 +109,11 @@ jobs:
 
           target = os.environ['TARGET']
           windows = target.endswith('windows-msvc')
-          binary = 'devin-helper.exe' if windows else 'devin-helper'
+          binary = 'devin-openai-bridge.exe' if windows else 'devin-openai-bridge'
           source = Path('target') / target / 'release' / binary
           dist = Path('dist')
           dist.mkdir(exist_ok=True)
-          name = f"devin-helper-{os.environ['GITHUB_REF_NAME']}-{target}"
+          name = f"devin-openai-bridge-{os.environ['GITHUB_REF_NAME']}-{target}"
           archive = dist / (name + ('.zip' if windows else '.tar.gz'))
           files = [(source, binary), (Path('LICENSE'), 'LICENSE')]
           if windows:
