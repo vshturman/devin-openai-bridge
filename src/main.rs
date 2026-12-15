@@ -43,6 +43,13 @@ impl App {
         }
         match devin::load_catalog().await {
             Ok(m) => {
+                let m = match devin::load_available(&self.http).await {
+                    Some(ok) => {
+                        let f = devin::filter_available(m.clone(), &ok);
+                        if f.is_empty() { m } else { f }
+                    }
+                    None => m,
+                };
                 *c = Some((Instant::now(), m.clone()));
                 Ok(m)
             }
@@ -68,6 +75,35 @@ fn err(status: StatusCode, msg: impl Into<String>) -> Response {
         body.to_string(),
     )
         .into_response()
+}
+
+/// Upstream failure with a status and message a client can act on.
+fn upstream_err(e: String, model: &str) -> Response {
+    let l = e.to_lowercase();
+    if l.contains("no longer available")
+        || l.contains("upgrade to pro")
+        || l.contains("not available for your")
+    {
+        return err(
+            StatusCode::FORBIDDEN,
+            format!(
+                "Model \"{model}\" is not available on your Devin plan or account. Choose another model from GET /v1/models. (Devin said: {e})"
+            ),
+        );
+    }
+    if l.contains("unauthenticated") || l.contains("http 401") || l.contains("invalid api key") {
+        return err(
+            StatusCode::UNAUTHORIZED,
+            format!("Devin rejected the credentials; run `devin auth login`. (Devin said: {e})"),
+        );
+    }
+    if l.contains("resource_exhausted") || l.contains("http 429") || l.contains("rate limit") {
+        return err(
+            StatusCode::TOO_MANY_REQUESTS,
+            format!("Devin rate limit or quota reached. (Devin said: {e})"),
+        );
+    }
+    err(StatusCode::BAD_GATEWAY, e)
 }
 
 fn json_ok(v: Value) -> Response {
@@ -127,7 +163,9 @@ async fn chat(State(app): State<Arc<App>>, h: HeaderMap, body: axum::body::Bytes
     // Rendered chunks (or a terminal error) flow through `out`.
     let (out, mut chunks) = mpsc::channel::<Result<Value, String>>(64);
     let http = app.http.clone();
+    let task_model = model.clone();
     tokio::spawn(async move {
+        let model = task_model;
         let (tx, mut rx) = mpsc::channel(64);
         let upstream = devin::chat(&http, &creds, &version, &payload, &ids, tx);
         let render = async {
@@ -166,7 +204,7 @@ async fn chat(State(app): State<Arc<App>>, h: HeaderMap, body: axum::body::Bytes
         while let Some(c) = chunks.recv().await {
             match c {
                 Ok(v) => all.push(v),
-                Err(e) => return err(StatusCode::BAD_GATEWAY, e),
+                Err(e) => return upstream_err(e, &model),
             }
         }
         return json_ok(openai::merge(&all));
@@ -175,7 +213,7 @@ async fn chat(State(app): State<Arc<App>>, h: HeaderMap, body: axum::body::Bytes
     // Wait for the first chunk so upstream failures before any output become a real HTTP error.
     let first = match chunks.recv().await {
         Some(Ok(v)) => v,
-        Some(Err(e)) => return err(StatusCode::BAD_GATEWAY, e),
+        Some(Err(e)) => return upstream_err(e, &model),
         None => return err(StatusCode::BAD_GATEWAY, "empty upstream response"),
     };
     let sse = |v: &Value| format!("data: {v}\n\n");

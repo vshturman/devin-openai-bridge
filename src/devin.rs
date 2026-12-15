@@ -242,6 +242,67 @@ pub async fn load_catalog() -> Result<Vec<Model>, String> {
     Ok(models)
 }
 
+/// Variant uids this account may use, from GetCliModelConfigs: entries carrying an upsell
+/// (field 33, e.g. "Upgrade to Pro") are locked. `None` if the lookup fails.
+pub async fn load_available(http: &reqwest::Client) -> Option<std::collections::HashSet<String>> {
+    let creds = read_creds().ok()?;
+    let version = client_version().await;
+    let mut body = vec![];
+    put_bytes(&mut body, 1, &metadata(&creds.api_key, &version));
+    let bytes = http
+        .post(format!(
+            "{}/exa.api_server_pb.ApiServerService/GetCliModelConfigs",
+            creds.server
+        ))
+        .header("Authorization", format!("Basic {0}-{0}", creds.api_key))
+        .header("Content-Type", "application/proto")
+        .header("Connect-Protocol-Version", "1")
+        .header("Sentry-Trace", sentry_trace())
+        .timeout(Duration::from_secs(15))
+        .body(body)
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?
+        .bytes()
+        .await
+        .ok()?;
+    parse_available(&bytes)
+}
+
+fn parse_available(bytes: &[u8]) -> Option<std::collections::HashSet<String>> {
+    let mut ok = std::collections::HashSet::new();
+    for (n, v) in fields(bytes).ok()? {
+        let Some(e) = (n == 1).then(|| v.bytes()).flatten() else {
+            continue;
+        };
+        let e = fields(e).ok()?;
+        if e.iter().any(|(k, _)| *k == 33) {
+            continue;
+        }
+        if let Some(uid) = e
+            .iter()
+            .find_map(|(k, v)| (*k == 22).then(|| v.str()).flatten())
+        {
+            ok.insert(uid.to_string());
+        }
+    }
+    (!ok.is_empty()).then_some(ok)
+}
+
+/// Drop variants the account cannot use, and families left with none.
+pub fn filter_available(models: Vec<Model>, ok: &std::collections::HashSet<String>) -> Vec<Model> {
+    models
+        .into_iter()
+        .filter_map(|mut m| {
+            m.uids.retain(|u| ok.contains(u));
+            m.levels.retain(|_, u| ok.contains(u));
+            (!m.uids.is_empty()).then_some(m)
+        })
+        .collect()
+}
+
 // ---------- chat request ----------
 
 pub struct Tc {
